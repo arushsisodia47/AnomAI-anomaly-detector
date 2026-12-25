@@ -48,6 +48,11 @@ export default function App() {
     return localStorage.getItem("anomai_active_id") || null;
   });
 
+  // Silently wake up the Render free-tier backend as soon as the page loads
+  useEffect(() => {
+    axios.get(`${API_BASE}/`).catch(() => {});
+  }, []);
+
   useEffect(() => {
     try {
       localStorage.setItem("anomai_files", JSON.stringify(files));
@@ -229,6 +234,19 @@ export default function App() {
             {analyzing ? "Investigating..." : "Run Agent"}
           </button>
         </form>
+
+        <p
+          style={{
+            fontSize: "0.75rem",
+            color: "#8B95A8",
+            textAlign: "center",
+            marginTop: "8px",
+            marginBottom: activeFile ? "4px" : "0",
+          }}
+        >
+          Backend runs on Render Free — first request after inactivity may take
+          ~40s to wake.
+        </p>
 
         {activeFile && (
           <div className="quick-chips">
