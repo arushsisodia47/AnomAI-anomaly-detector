@@ -15,7 +15,7 @@
 
 ## Try It With Sample Datasets
 
-Don't have a spreadsheet handy? Click any button below to download a sample dataset and upload it directly to **AnomAI**—**or feel free to upload any custom `.xlsx`, `.xls`, or `.csv` file of your choice!**
+Don't have a spreadsheet handy? Click any button below to download a sample dataset and upload it directly to **AnomAI**—**or feel free to upload any custom `.xlsx`, `.xls`, or `.csv` MsExcel file of your choice!**
 
 | Dataset | What it tests | Download |
 | :--- | :--- | :---: |
