@@ -1,6 +1,7 @@
 import io
 import uuid
 from typing import Dict
+import numpy as np
 import pandas as pd
 from fastapi import FastAPI, UploadFile, File, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -8,8 +9,12 @@ from pydantic import BaseModel
 
 from tools import get_schema_summary, detect_anomalies
 from agent import run_anomai_agent
+from db import init_db, save_session, load_session
 
 app = FastAPI(title="AnomAI API", version="1.0.0")
+
+# Create the Postgres table on startup (if DATABASE_URL is set)
+init_db()
 
 # Allow React/Vite dev server to call this API
 app.add_middleware(
@@ -20,8 +25,21 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Simple in-memory store for uploaded datasets (keyed by session_id)
+# In-memory cache for uploaded datasets (keyed by session_id)
 DATASETS: Dict[str, pd.DataFrame] = {}
+
+
+def get_session_df(session_id: str):
+    """Check RAM first; if Render restarted, reload from Neon PostgreSQL."""
+    if session_id in DATASETS:
+        return DATASETS[session_id]
+
+    df, _filename = load_session(session_id)
+    if df is not None:
+        DATASETS[session_id] = df
+        return df
+
+    return None
 
 
 class AnalyzeRequest(BaseModel):
@@ -36,7 +54,7 @@ def health_check():
 
 @app.post("/upload")
 async def upload_file(file: UploadFile = File(...)):
-    """Accepts .xlsx, .xls, or .csv, parses into Pandas, and returns schema + quick anomaly radar."""
+    """Accepts .xlsx, .xls, or .csv, parses into Pandas, saves to Neon DB, and returns schema + quick anomaly radar."""
     filename = (file.filename or "").lower()
     if not (filename.endswith(".xlsx") or filename.endswith(".xls") or filename.endswith(".csv")):
         raise HTTPException(status_code=400, detail="Only .xlsx, .xls, or .csv files are supported.")
@@ -55,6 +73,7 @@ async def upload_file(file: UploadFile = File(...)):
 
     session_id = str(uuid.uuid4())
     DATASETS[session_id] = df
+    save_session(session_id, file.filename, df)
 
     schema = get_schema_summary(df)
 
@@ -82,7 +101,7 @@ async def upload_file(file: UploadFile = File(...)):
 @app.post("/analyze")
 def analyze_dataset(req: AnalyzeRequest):
     """Runs the Gemini tool-calling agent against the uploaded dataset."""
-    df = DATASETS.get(req.session_id)
+    df = get_session_df(req.session_id)
     if df is None:
         raise HTTPException(status_code=404, detail="Session not found. Please upload a file first.")
 
@@ -91,15 +110,14 @@ def analyze_dataset(req: AnalyzeRequest):
         return result
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Agent execution failed: {str(e)}")
-    
-    import numpy as np
+
 
 @app.get("/series/{session_id}/{column}")
 def get_column_series(session_id: str, column: str):
-    if session_id not in SESSIONS:
+    df = get_session_df(session_id)
+    if df is None:
         raise HTTPException(status_code=404, detail="Session not found")
 
-    df = SESSIONS[session_id]
     if column not in df.columns:
         raise HTTPException(status_code=404, detail="Column not found")
 
